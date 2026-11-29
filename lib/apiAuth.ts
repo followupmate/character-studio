@@ -24,3 +24,36 @@ export function requireCron(req: Request): NextResponse | null {
   const reason = process.env.CRON_SECRET ? "Unauthorized" : "CRON_SECRET not configured";
   return NextResponse.json({ error: reason }, { status: 401 });
 }
+
+// Same convention as generate-media and arcs: the app UI may call without a
+// secret when the request carries a real browser Origin from the app itself
+// (APP_URL, *.vercel.app, or localhost). Server-to-server calls still need
+// CRON_SECRET (Bearer or ?secret=).
+//
+// Fail-closed extras vs. the inlined copies:
+//   - an empty Origin must not match an unset APP_URL ("" === "" would open the route)
+//   - Origin is parsed as a URL so "https://evilvercel.app" cannot pass the vercel.app check
+export function isAppBrowserOrigin(origin: string): boolean {
+  if (!origin) return false;
+  const appUrl = process.env.APP_URL ?? "";
+  if (appUrl && origin === appUrl) return true;
+  try {
+    const { hostname } = new URL(origin);
+    if (hostname === "localhost" || hostname.endsWith(".localhost")) return true;
+    if (hostname === "127.0.0.1" || hostname === "[::1]") return true;
+    if (hostname === "vercel.app" || hostname.endsWith(".vercel.app")) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function appOrCronAuthorized(req: Request): boolean {
+  const origin = req.headers.get("origin") ?? "";
+  return isAppBrowserOrigin(origin) || cronAuthorized(req);
+}
+
+export function requireAppOrCron(req: Request): NextResponse | null {
+  if (appOrCronAuthorized(req)) return null;
+  return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+}

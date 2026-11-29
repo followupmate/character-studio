@@ -1,5 +1,6 @@
 import { checkIdentityMatch, checkStartFrameFace, extractFrames, faceGuardEnabled } from "@/lib/faceGuard";
 import { NextResponse } from "next/server";
+import { requireAppOrCron } from "@/lib/apiAuth";
 import { stripPromptHeader } from "@/lib/promptClean";
 import { fal } from "@fal-ai/client";
 import { capKlingDuration, isContentPolicyRefusal, KLING_MAX_DURATION_SEC, refusalMessage } from "@/lib/videoCost";
@@ -126,6 +127,12 @@ function falErr(err: unknown, falModel?: string): string {
 }
 
 export async function POST(req: Request) {
+  // Auth before any fal call or DB write: CRON_SECRET (Bearer / ?secret=) for
+  // server-to-server (auto-media already sends the Bearer), or a same-origin
+  // browser call from the app UI (MediaCard). See requireAppOrCron.
+  const deny = requireAppOrCron(req);
+  if (deny) return deny;
+
   const falApiKey = process.env.FAL_API_KEY;
   if (!falApiKey) return NextResponse.json({ error: "FAL_API_KEY not configured" }, { status: 500 });
   fal.config({ credentials: falApiKey });
