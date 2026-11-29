@@ -71,7 +71,11 @@ const MARKER = { id: "ootd_stop", hook_text: "how’s the fit", negative_prompt:
 const JOB = JSON.stringify({ falq: true, model: "fal-ai/kling-video/v3/pro/image-to-video", requestId: "req1", phase: "video", audioStyle: "silent", needsAudio: false });
 
 function req(body: Record<string, unknown> = { mediaId: "m1", audioStyle: "silent" }) {
-  return new Request("http://x/api/characters/video-async", { method: "POST", body: JSON.stringify(body) });
+  return new Request("http://x/api/characters/video-async", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+    body: JSON.stringify(body),
+  });
 }
 
 beforeEach(() => {
@@ -184,5 +188,23 @@ describe("video-async submit (kling)", () => {
     const { input } = state.submitted[0];
     expect(input.duration).toBe("8"); // cost cap 2026-11-04
     expect("negative_prompt" in input).toBe(false);
+  });
+});
+
+describe("video-async auth", () => {
+  it("returns 401 and does no fal/DB work when unauthenticated", async () => {
+    const prevKey = process.env.FAL_API_KEY;
+    delete process.env.FAL_API_KEY;
+    const res = await POST(new Request("http://x/api/characters/video-async", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mediaId: "m1" }),
+    }));
+    process.env.FAL_API_KEY = prevKey;
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Unauthorized" });
+    expect(state.submitted).toHaveLength(0);
+    expect(state.updates).toHaveLength(0);
+    expect(state.uploads).toHaveLength(0);
   });
 });
